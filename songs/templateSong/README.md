@@ -129,6 +129,7 @@ Here's a simple example with a few notes:
 
 ## Tips
 
+
 - Start with simple tap notes to test timing
 - Use decimal precision for accurate timing (e.g., 1.068 instead of 1)
 - Test your chart frequently to ensure notes align with the music

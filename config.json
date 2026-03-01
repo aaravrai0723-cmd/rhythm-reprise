@@ -1,0 +1,13 @@
+{
+  "keys": {
+    "left": "ArrowLeft",
+    "down": "ArrowDown",
+    "up": "ArrowUp",
+    "right": "ArrowRight"
+  },
+  "noteSpeed": 1.0,
+  "hitPositionY": 580,
+  "highwayPerspective": true,
+  "showDebug": false
+}
+

@@ -1,0 +1,244 @@
+/**
+ * Sustain/Hold Note System - Handles hold notes with head, body, and tail
+ */
+export class SustainNote {
+    constructor(note) {
+        this.headHit = false;
+        this.isHeld = false;
+        this.released = false;
+        this.headRating = null;
+        this.headHitTime = 0;
+        this.tickCount = 0;
+        this.lastTickTime = 0;
+        this.holdStartTime = 0; // When the hold actually started
+        this.totalHoldDuration = 0; // Total time held
+        this.scored = false; // Whether score has been awarded
+        this.isInfinite = false;
+        this.note = note;
+        this.startTime = note.time;
+        // If endTime is not provided or is Infinity, treat as infinite hold
+        if (note.endTime === undefined || note.endTime === null || note.endTime === Infinity) {
+            this.endTime = Number.MAX_SAFE_INTEGER;
+            this.isInfinite = true;
+        }
+        else {
+            this.endTime = note.endTime;
+            this.isInfinite = false;
+        }
+        this.requiredLanes = note.lanes;
+    }
+    /**
+     * Check if sustain head can be hit
+     * More forgiving window - increased for easier gameplay
+     */
+    canHitHead(currentTime, window = 0.5) {
+        if (this.headHit || this.released)
+            return false;
+        return Math.abs(this.startTime - currentTime) <= window;
+    }
+    /**
+     * Check if sustain is currently active (head hit, not ended)
+     */
+    isActive(currentTime) {
+        // Active if head is hit and not released, and we're within the sustain time range
+        // Also consider it active if we're slightly past the end but still being held
+        // For infinite holds, always active if head is hit and not released
+        if (this.isInfinite) {
+            return this.headHit && !this.released && currentTime >= this.startTime;
+        }
+        return this.headHit &&
+            !this.released &&
+            currentTime >= this.startTime &&
+            (currentTime <= this.endTime + 0.2 || this.isHeld);
+    }
+    /**
+     * Check if sustain should be held (all required lanes pressed)
+     */
+    shouldBeHeld(pressedLanes) {
+        return this.requiredLanes.every(lane => pressedLanes.includes(lane));
+    }
+    /**
+     * Mark head as hit
+     */
+    markHeadHit(rating, hitTime) {
+        this.headHit = true;
+        this.headRating = rating;
+        this.headHitTime = hitTime;
+        this.isHeld = true;
+        this.lastTickTime = hitTime;
+        this.holdStartTime = hitTime; // Track when hold started
+        this.totalHoldDuration = 0;
+        this.scored = false; // Score will be awarded at the end
+    }
+    /**
+     * Update sustain hold state
+     */
+    updateHold(pressedLanes, currentTime) {
+        if (!this.headHit)
+            return;
+        const allLanesPressed = this.shouldBeHeld(pressedLanes);
+        if (!allLanesPressed && this.isHeld) {
+            // Released early
+            this.released = true;
+            this.isHeld = false;
+        }
+        else if (allLanesPressed && !this.isHeld && !this.released) {
+            // Re-pressed
+            this.isHeld = true;
+            this.holdStartTime = currentTime; // Reset hold start time
+        }
+        // Track total hold duration
+        if (this.isHeld) {
+            this.totalHoldDuration = currentTime - this.holdStartTime;
+        }
+        // Check if sustain ended naturally - but don't mark as released until well past end
+        // Skip this check for infinite holds - they only end when manually released
+        if (!this.isInfinite && currentTime >= this.endTime + 0.1 && this.isHeld) {
+            this.released = true;
+            this.isHeld = false;
+        }
+        // Generate sustain ticks (every 0.1 seconds)
+        if (this.isHeld && currentTime - this.lastTickTime >= 0.1) {
+            this.tickCount++;
+            this.lastTickTime = currentTime;
+        }
+    }
+    /**
+     * Get the percentage of the sustain that was held
+     */
+    getHoldPercentage(currentTime) {
+        if (!this.headHit)
+            return 0;
+        // For infinite holds, return 100% if still holding, otherwise based on minimum duration
+        if (this.isInfinite) {
+            if (this.isHeld) {
+                // Still holding - give full score if held for at least 0.5 seconds
+                const minDuration = 0.5;
+                if (this.totalHoldDuration >= minDuration) {
+                    return 100;
+                }
+                else {
+                    return Math.min(100, (this.totalHoldDuration / minDuration) * 100);
+                }
+            }
+            else if (this.released) {
+                // Released - score based on how long it was held (minimum 0.5 seconds for full score)
+                const minDuration = 0.5;
+                if (this.totalHoldDuration >= minDuration) {
+                    return 100;
+                }
+                else {
+                    return Math.min(100, (this.totalHoldDuration / minDuration) * 100);
+                }
+            }
+            return 0;
+        }
+        const totalDuration = this.endTime - this.startTime;
+        if (totalDuration <= 0)
+            return 0;
+        // If still holding, use current time; otherwise use end time
+        const holdEndTime = this.isHeld ? currentTime : (this.released ? this.holdStartTime + this.totalHoldDuration : this.endTime);
+        const actualHoldDuration = Math.min(holdEndTime - this.startTime, totalDuration);
+        return Math.min(100, Math.max(0, (actualHoldDuration / totalDuration) * 100));
+    }
+    /**
+     * Get current Y position for rendering
+     * noteSpeed is in pixels per second
+     * Notes start from top (y=0) and scroll down to hitY
+     */
+    getStartY(currentTime, noteSpeed, hitY) {
+        const timeDiff = this.startTime - currentTime; // Positive when in future
+        return hitY - timeDiff * noteSpeed; // Subtract so future notes are above
+    }
+    getEndY(currentTime, noteSpeed, hitY) {
+        // For infinite holds, if being held, extend to bottom of screen (or beyond)
+        // Otherwise, use a very large Y value to extend off-screen
+        if (this.isInfinite) {
+            if (this.isHeld && currentTime >= this.startTime) {
+                // Being held - extend to bottom of screen and beyond
+                return hitY + 1000; // Extend well below the hit line
+            }
+            else {
+                // Not yet hit or released - calculate based on a very large endTime
+                const timeDiff = this.endTime - currentTime; // Will be very large
+                return hitY - timeDiff * noteSpeed;
+            }
+        }
+        const timeDiff = this.endTime - currentTime; // Positive when in future
+        return hitY - timeDiff * noteSpeed; // Subtract so future notes are above
+    }
+}
+export class SustainManager {
+    constructor(holdNotes) {
+        this.sustains = [];
+        this.sustains = holdNotes.map(note => new SustainNote(note));
+    }
+    /**
+     * Get sustains that should be visible
+     * Always show sustains based on screen position, not time constraints
+     */
+    getVisibleSustains(currentTime, lookAhead = 1.5, noteSpeed, hitY) {
+        return this.sustains.filter(sustain => {
+            // Always show sustains that are currently active (being held)
+            if (sustain.isActive(currentTime) || sustain.isHeld) {
+                return true;
+            }
+            // Calculate Y positions to check if sustain would be visible on screen
+            const startY = sustain.getStartY(currentTime, noteSpeed, hitY);
+            const endY = sustain.getEndY(currentTime, noteSpeed, hitY);
+            // Show sustains if ANY part might be visible (even if partially off-screen)
+            // Use generous bounds to ensure sustains appear early
+            const screenTop = -500; // Allow extra space above screen so sustains appear early
+            const screenBottom = hitY + 500; // Allow extra space below screen
+            // Show sustain if head (startY) is visible, or if tail (endY) is visible
+            // Head is at startY, tail is at endY (tail is above head when sustain first appears)
+            const minY = Math.min(startY, endY); // Top of sustain (smallest Y = highest on screen)
+            const maxY = Math.max(startY, endY); // Bottom of sustain (largest Y = lowest on screen)
+            // Always show if any part of the sustain is within screen bounds
+            // This ensures sustains appear as soon as they're on screen or about to be on screen
+            const isOnScreen = (minY <= screenBottom && maxY >= screenTop);
+            // Also show if head is approaching screen (within extended lookahead)
+            const timeUntilStart = sustain.startTime - currentTime;
+            const isApproaching = timeUntilStart > 0 && timeUntilStart <= lookAhead * 3; // lookAhead is in seconds
+            return isOnScreen || isApproaching;
+        });
+    }
+    /**
+     * Get sustains with hittable heads
+     * More forgiving window - increased for easier gameplay
+     */
+    getHittableSustains(currentTime, window = 0.5) {
+        return this.sustains.filter(sustain => sustain.canHitHead(currentTime, window));
+    }
+    /**
+     * Get active sustains (currently being held)
+     */
+    getActiveSustains(currentTime) {
+        return this.sustains.filter(sustain => sustain.isActive(currentTime));
+    }
+    /**
+     * Update all sustains
+     */
+    updateSustains(pressedLanes, currentTime) {
+        this.sustains.forEach(sustain => {
+            sustain.updateHold(pressedLanes, currentTime);
+        });
+    }
+    /**
+     * Check for missed sustain heads
+     * More forgiving - increased miss window for easier gameplay
+     */
+    checkMissedSustains(currentTime, missWindow = 0.6) {
+        this.sustains.forEach(sustain => {
+            if (!sustain.headHit && !sustain.released) {
+                if (currentTime > sustain.startTime + missWindow) {
+                    sustain.released = true;
+                    sustain.headRating = 'miss';
+                }
+            }
+        });
+    }
+    getAllSustains() {
+        return this.sustains;
+    }
+}

@@ -1,0 +1,13 @@
+{
+  "name": "rhythm-reprise",
+  "version": "1.0.0",
+  "description": "Advanced 4-lane rhythm game mixing Guitar Hero and Friday Night Funkin'",
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsc --watch"
+  },
+  "devDependencies": {
+    "typescript": "^5.0.0"
+  }
+}
+

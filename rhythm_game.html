@@ -1,0 +1,492 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Rhythm Reprise - FNF x Guitar Hero</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Arial', sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            overflow: hidden;
+        }
+
+        #gameContainer {
+            width: 800px;
+            height: 600px;
+            background: #1a1a2e;
+            border-radius: 20px;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+            position: relative;
+            overflow: hidden;
+        }
+
+        #gameCanvas {
+            display: block;
+            background: linear-gradient(180deg, #0f0f1e 0%, #1a1a2e 50%, #0f0f1e 100%);
+        }
+
+        #ui {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            color: white;
+            font-size: 24px;
+            font-weight: bold;
+            text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.8);
+            z-index: 10;
+        }
+
+        #startScreen {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(26, 26, 46, 0.95);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 100;
+            color: white;
+        }
+
+        #startScreen h1 {
+            font-size: 48px;
+            margin-bottom: 20px;
+            text-shadow: 0 0 20px rgba(255, 255, 255, 0.5);
+        }
+
+        #startScreen p {
+            font-size: 20px;
+            margin-bottom: 30px;
+            opacity: 0.8;
+        }
+
+        #startButton {
+            padding: 15px 40px;
+            font-size: 24px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            border: none;
+            border-radius: 10px;
+            color: white;
+            cursor: pointer;
+            transition: transform 0.2s, box-shadow 0.2s;
+            font-weight: bold;
+        }
+
+        #startButton:hover {
+            transform: scale(1.05);
+            box-shadow: 0 10px 30px rgba(102, 126, 234, 0.5);
+        }
+
+        #startButton:active {
+            transform: scale(0.95);
+        }
+
+        #gameOverScreen {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(26, 26, 46, 0.95);
+            display: none;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 100;
+            color: white;
+        }
+
+        #gameOverScreen h2 {
+            font-size: 48px;
+            margin-bottom: 20px;
+        }
+
+        #finalScore {
+            font-size: 32px;
+            margin-bottom: 30px;
+        }
+
+        #restartButton {
+            padding: 15px 40px;
+            font-size: 24px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            border: none;
+            border-radius: 10px;
+            color: white;
+            cursor: pointer;
+            transition: transform 0.2s;
+            font-weight: bold;
+        }
+
+        #restartButton:hover {
+            transform: scale(1.05);
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas" width="800" height="600"></canvas>
+        <div id="ui">
+            <div>Score: <span id="score">0</span></div>
+            <div>Combo: <span id="combo">0</span></div>
+            <div>Accuracy: <span id="accuracy">100%</span></div>
+        </div>
+        <div id="startScreen">
+            <h1>🎵 Rhythm Reprise 🎵</h1>
+            <p>Press the arrow keys to hit notes!</p>
+            <p>↑ ↓ ← →</p>
+            <button id="startButton">Start Game</button>
+        </div>
+        <div id="gameOverScreen">
+            <h2>Game Over!</h2>
+            <div id="finalScore">Final Score: 0</div>
+            <button id="restartButton">Play Again</button>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const startScreen = document.getElementById('startScreen');
+        const gameOverScreen = document.getElementById('gameOverScreen');
+        const startButton = document.getElementById('startButton');
+        const restartButton = document.getElementById('restartButton');
+        const scoreElement = document.getElementById('score');
+        const comboElement = document.getElementById('combo');
+        const accuracyElement = document.getElementById('accuracy');
+
+        // Game state
+        let gameRunning = false;
+        let score = 0;
+        let combo = 0;
+        let maxCombo = 0;
+        let notesHit = 0;
+        let notesMissed = 0;
+        let gameTime = 0;
+
+        // Arrow keys mapping
+        const arrows = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
+        const arrowSymbols = { 'ArrowUp': '↑', 'ArrowDown': '↓', 'ArrowLeft': '←', 'ArrowRight': '→' };
+        const arrowColors = {
+            'ArrowUp': '#ff6b6b',
+            'ArrowDown': '#4ecdc4',
+            'ArrowLeft': '#ffe66d',
+            'ArrowRight': '#95e1d3'
+        };
+
+        // Game configuration
+        const NOTE_SPEED = 3;
+        const HIT_Y = 500;
+        const HIT_ZONE_HEIGHT = 80;
+        const NOTE_SPAWN_RATE = 0.02;
+        const GAME_DURATION = 60000; // 60 seconds
+
+        // Notes array
+        let notes = [];
+        let pressedKeys = {};
+
+        // Note class
+        class Note {
+            constructor(arrow) {
+                this.arrow = arrow;
+                this.y = -50;
+                this.hit = false;
+                this.missed = false;
+                this.alpha = 1;
+            }
+
+            update() {
+                if (!this.hit && !this.missed) {
+                    this.y += NOTE_SPEED;
+                    if (this.y > HIT_Y + HIT_ZONE_HEIGHT / 2) {
+                        this.miss();
+                    }
+                } else if (this.missed) {
+                    this.alpha -= 0.05;
+                }
+            }
+
+            draw() {
+                if (this.alpha <= 0) return;
+
+                ctx.save();
+                ctx.globalAlpha = this.alpha;
+
+                // Draw note
+                const x = canvas.width / 2;
+                const size = 40;
+                
+                // Glow effect
+                ctx.shadowBlur = 20;
+                ctx.shadowColor = arrowColors[this.arrow];
+                
+                // Note circle
+                ctx.fillStyle = arrowColors[this.arrow];
+                ctx.beginPath();
+                ctx.arc(x, this.y, size, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Arrow symbol
+                ctx.fillStyle = 'white';
+                ctx.font = 'bold 30px Arial';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.shadowBlur = 0;
+                ctx.fillText(arrowSymbols[this.arrow], x, this.y);
+
+                ctx.restore();
+            }
+
+            checkHit(key) {
+                if (this.hit || this.missed) return false;
+                if (this.arrow !== key) return false;
+                
+                const distance = Math.abs(this.y - HIT_Y);
+                if (distance < HIT_ZONE_HEIGHT / 2) {
+                    this.hit = true;
+                    const accuracy = 1 - (distance / (HIT_ZONE_HEIGHT / 2));
+                    return accuracy;
+                }
+                return false;
+            }
+
+            miss() {
+                this.missed = true;
+                notesMissed++;
+                combo = 0;
+            }
+        }
+
+        // Draw hit zone
+        function drawHitZone() {
+            const x = canvas.width / 2;
+            const y = HIT_Y;
+
+            // Hit zone background
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.1)';
+            ctx.fillRect(x - 60, y - HIT_ZONE_HEIGHT / 2, 120, HIT_ZONE_HEIGHT);
+
+            // Hit zone border
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.3)';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(x - 60, y - HIT_ZONE_HEIGHT / 2, 120, HIT_ZONE_HEIGHT);
+
+            // Center line
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.5)';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(x - 60, y);
+            ctx.lineTo(x + 60, y);
+            ctx.stroke();
+
+            // Draw arrow key indicator
+            const arrowSize = 50;
+            const spacing = 15;
+            const totalWidth = (arrowSize + spacing) * 4 - spacing;
+            const startX = x - totalWidth / 2;
+
+            arrows.forEach((arrow, index) => {
+                const arrowX = startX + index * (arrowSize + spacing) + arrowSize / 2;
+                
+                // Glow when pressed
+                if (pressedKeys[arrow]) {
+                    ctx.shadowBlur = 30;
+                    ctx.shadowColor = arrowColors[arrow];
+                } else {
+                    ctx.shadowBlur = 10;
+                    ctx.shadowColor = 'rgba(255, 255, 255, 0.3)';
+                }
+
+                // Arrow key background
+                ctx.fillStyle = pressedKeys[arrow] ? arrowColors[arrow] : 'rgba(255, 255, 255, 0.2)';
+                ctx.beginPath();
+                ctx.arc(arrowX, y, arrowSize / 2, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Arrow symbol
+                ctx.fillStyle = 'white';
+                ctx.font = 'bold 24px Arial';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.shadowBlur = 0;
+                ctx.fillText(arrowSymbols[arrow], arrowX, y);
+            });
+        }
+
+        // Draw background effects
+        function drawBackground() {
+            // Animated gradient lines
+            const time = Date.now() * 0.001;
+            for (let i = 0; i < 5; i++) {
+                const y = (canvas.height / 5) * i + Math.sin(time + i) * 10;
+                ctx.strokeStyle = `rgba(102, 126, 234, ${0.1 + Math.sin(time + i) * 0.1})`;
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.moveTo(0, y);
+                ctx.lineTo(canvas.width, y);
+                ctx.stroke();
+            }
+        }
+
+        // Spawn notes
+        function spawnNote() {
+            if (Math.random() < NOTE_SPAWN_RATE) {
+                const randomArrow = arrows[Math.floor(Math.random() * arrows.length)];
+                notes.push(new Note(randomArrow));
+            }
+        }
+
+        // Handle key press
+        function handleKeyPress(key) {
+            if (!gameRunning) return;
+            if (!arrows.includes(key)) return;
+
+            pressedKeys[key] = true;
+
+            // Check for note hits
+            let hit = false;
+            let bestAccuracy = 0;
+            let bestNote = null;
+
+            notes.forEach(note => {
+                const accuracy = note.checkHit(key);
+                if (accuracy !== false) {
+                    hit = true;
+                    if (accuracy > bestAccuracy) {
+                        bestAccuracy = accuracy;
+                        bestNote = note;
+                    }
+                }
+            });
+
+            if (hit && bestNote) {
+                // Remove the hit note
+                notes = notes.filter(n => n !== bestNote);
+                
+                // Calculate score
+                const points = Math.floor(100 * bestAccuracy);
+                score += points;
+                combo++;
+                maxCombo = Math.max(maxCombo, combo);
+                notesHit++;
+
+                // Visual feedback
+                bestNote.alpha = 0;
+            }
+        }
+
+        // Handle key release
+        function handleKeyRelease(key) {
+            pressedKeys[key] = false;
+        }
+
+        // Update UI
+        function updateUI() {
+            scoreElement.textContent = score;
+            comboElement.textContent = combo;
+            
+            const totalNotes = notesHit + notesMissed;
+            const accuracy = totalNotes > 0 ? Math.round((notesHit / totalNotes) * 100) : 100;
+            accuracyElement.textContent = accuracy + '%';
+        }
+
+        // Game loop
+        function gameLoop() {
+            if (!gameRunning) return;
+
+            // Clear canvas
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // Draw background
+            drawBackground();
+
+            // Spawn notes
+            spawnNote();
+
+            // Update and draw notes
+            notes.forEach(note => {
+                note.update();
+                note.draw();
+            });
+
+            // Remove missed notes
+            notes = notes.filter(note => note.alpha > 0);
+
+            // Draw hit zone
+            drawHitZone();
+
+            // Update UI
+            updateUI();
+
+            // Check game over
+            gameTime += 16; // ~60fps
+            if (gameTime >= GAME_DURATION) {
+                endGame();
+            }
+
+            requestAnimationFrame(gameLoop);
+        }
+
+        // Start game
+        function startGame() {
+            gameRunning = true;
+            score = 0;
+            combo = 0;
+            maxCombo = 0;
+            notesHit = 0;
+            notesMissed = 0;
+            gameTime = 0;
+            notes = [];
+            pressedKeys = {};
+            startScreen.style.display = 'none';
+            gameOverScreen.style.display = 'none';
+            gameLoop();
+        }
+
+        // End game
+        function endGame() {
+            gameRunning = false;
+            document.getElementById('finalScore').textContent = 
+                `Final Score: ${score} | Max Combo: ${maxCombo}`;
+            gameOverScreen.style.display = 'flex';
+        }
+
+        // Event listeners
+        startButton.addEventListener('click', startGame);
+        restartButton.addEventListener('click', startGame);
+
+        window.addEventListener('keydown', (e) => {
+            e.preventDefault();
+            if (!pressedKeys[e.code]) {
+                handleKeyPress(e.code);
+            }
+        });
+
+        window.addEventListener('keyup', (e) => {
+            e.preventDefault();
+            handleKeyRelease(e.code);
+        });
+
+        // Prevent default arrow key behavior
+        window.addEventListener('keydown', (e) => {
+            if (arrows.includes(e.code)) {
+                e.preventDefault();
+            }
+        });
+    </script>
+</body>
+</html>
